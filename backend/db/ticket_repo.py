@@ -17,21 +17,43 @@ class TicketRepo:
             self._pool = await get_pool()
         return self._pool
 
-    async def create_ticket(self, creator_id, status: TicketStatus):
+    async def create_ticket(
+        self,
+        creator_id,
+        description,
+        asset_qr,
+        priority,
+        status: TicketStatus,
+    ):
         pool = await self._get_conn()
 
         async with pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
-                INSERT INTO tickets (created_by, status)
-                VALUES ($1, $2)
+                INSERT INTO tickets (
+                    created_by,
+                    description,
+                    asset_qr,
+                    priority,
+                    status
+                )
+                VALUES (
+                    $1,
+                    $2,
+                    $3,
+                    $4,
+                    $5
+                )
                 RETURNING *
                 """,
                 creator_id,
+                description,
+                asset_qr,
+                priority,
                 status.value,
             )
 
-            return dict(row) if row else None
+        return dict(row) if row else None
 
     async def get(self, ticket_id: int):
         pool = await self._get_conn()

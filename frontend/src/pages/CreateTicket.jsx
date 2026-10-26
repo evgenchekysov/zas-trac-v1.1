@@ -51,15 +51,24 @@ export default function CreateTicket() {
     setLoading(true);
 
     try {
+      const token = localStorage.getItem("token");
+
       const res = await fetch(`${API}/tickets/`, {
         method: "POST",
         headers: {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
+
+          ...(token
+            ? {
+                Authorization: `Bearer ${token}`,
+              }
+            : {}),
         },
+
         body: JSON.stringify({
           description: description || null,
-          asset_qr: assetQr
-        })
+          asset_qr: assetQr,
+        }),
       });
 
       const data = await res.json();

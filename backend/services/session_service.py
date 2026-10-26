@@ -166,12 +166,25 @@ class SessionService:
 
             await self.audit.log_event(
                 event_type="session_auto_paused",
-                user_id=str(user_id),
-                ticket_id=str(active["ticket_id"]),
-                payload={
+
+                ticket_id=active["ticket_id"],
+                user_id=user_id,
+
+                ticket_status=None,
+                priority=None,
+
+                user_name=None,
+                asset_name=None,
+
+                event_message=(
+                    f"Активная сессия пользователя {user_id} "
+                    f"автоматически остановлена"
+                ),
+
+                event_data={
                     "session_id": str(active["id"])
-                    }
-           )
+                },
+            )
 
 
         # 5. Создаём новую сессию
@@ -183,12 +196,26 @@ class SessionService:
         # 6. Audit
         await self.audit.log_event(
             event_type="session_started",
-            user_id=str(user_id),
-            ticket_id=str(ticket_id),
-            payload={
+
+            ticket_id=ticket_id,
+            user_id=user_id,
+
+            asset_qr=ticket.get("asset_qr"),
+
+            ticket_status=ticket["status"],
+            priority=ticket["priority"],
+
+            user_name=None,
+            asset_name=None,
+
+            event_message=(
+                f"Пользователь {user_id} начал работу "
+                f"по заявке №{ticket_id}"
+            ),
+
+            event_data={
                 "session_id": str(session["id"])
-              
-            }
+            },
         )
 
         return session
@@ -215,12 +242,24 @@ class SessionService:
 
         await self.audit.log_event(
             event_type="session_stopped",
-            user_id=str(user_id),
-            ticket_id=str(active["ticket_id"]),
-            payload={
+
+            ticket_id=active["ticket_id"],
+            user_id=user_id,
+
+            ticket_status=None,
+            priority=None,
+
+            user_name=None,
+            asset_name=None,
+
+            event_message=(
+                f"Пользователь {user_id} "
+                f"остановил рабочую сессию"
+            ),
+
+            event_data={
                 "session_id": str(active["id"])
-               
-            }
+            },
         )
 
         return active
@@ -247,12 +286,23 @@ class SessionService:
 
             await self.audit.log_event(
                 event_type="session_stopped_due_done",
-                user_id=str(session["user_id"]),
-                ticket_id=str(ticket_id),
-                payload={
+
+                ticket_id=ticket_id,
+                user_id=session["user_id"],
+
+                ticket_status="DONE",
+                priority=None,
+
+                user_name=None,
+                asset_name=None,
+
+                event_message=(
+                    f"Рабочая сессия автоматически остановлена "
+                    f"из-за завершения заявки №{ticket_id}"
+                ),
+
+                event_data={
                     "session_id": str(session["id"])
-                   
-                }
+                },
             )
           
-

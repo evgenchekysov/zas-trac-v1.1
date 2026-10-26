@@ -207,12 +207,16 @@ class TicketService:
         ticket_repo,
         session_repo,
         participant_repo,
+        user_repo,
+        asset_repo,
         audit_service,
         session_service,
     ):
         self.ticket_repo = ticket_repo
         self.session_repo = session_repo
         self.participant_repo = participant_repo
+        self.user_repo = user_repo
+        self.asset_repo = asset_repo
         self.audit = audit_service
         self.session_service = session_service
 
@@ -220,8 +224,13 @@ class TicketService:
     # CREATE TICKET
     # -------------------------------------------------
 
-    async def create_ticket(self, creator_id):
-        
+    async def create_ticket(
+        self,
+        creator_id,
+        description,
+        asset_qr,
+        priority=TicketPriority.NORMAL,
+    ):
         """
         Создание новой заявки.
         Статус: NEW
@@ -229,39 +238,59 @@ class TicketService:
 
         ticket = await self.ticket_repo.create_ticket(
             creator_id=creator_id,
+            description=description,
+            asset_qr=asset_qr,
+            priority=priority.value,
             status=TicketStatus.NEW,
         )
 
         await self.audit.log_event(
             event_type="ticket_created",
-            user_id=str(creator_id),
-            ticket_id=str(ticket["id"]),
+
+            ticket_id=ticket["id"],
+            user_id=creator_id,
+
+            asset_qr=ticket.get("asset_qr"),
+
+            ticket_status="NEW",
+            priority=ticket.get("priority", "NORMAL"),
+
+            user_name=None,
+            asset_name=None,
+
+            event_message=f"Создана заявка №{ticket['id']}",
+
+            event_data={},
         )
 
         return ticket
 
-
     # -------------------------------------------------
     # JOIN TICKET
     # -------------------------------------------------
-    async def join_ticket(self, ticket_id: int, user_id: str):
+
+    async def join_ticket(
+        self,
+        ticket_id: int,
+        user_id: str,
+    ):
         """
         Присоединение пользователя к заявке как participant.
         Не меняет статус заявки.
         """
 
         ticket = await self.ticket_repo.get(ticket_id)
+
         if not ticket:
             raise NotFound("ticket not found")
 
-        # статус из БД приходит строкой
         status = TicketStatus(ticket["status"])
 
         # ✅ Запрещено присоединение к завершённым тикетам
         if status == TicketStatus.DONE:
             raise Forbidden("cannot join finished ticket")
 
-        # ✅ Добавление участника (идемпотентно — контроль в БД)
+        # ✅ Добавление участника
         await self.participant_repo.add(
             ticket_id=ticket_id,
             user_id=user_id,
@@ -269,10 +298,19 @@ class TicketService:
 
         await self.audit.log_event(
             event_type="ticket_joined",
-            user_id=str(user_id),
-            ticket_id=str(ticket_id),
-        )
 
+            ticket_id=ticket_id,
+            user_id=user_id,
+
+            asset_qr=ticket.get("asset_qr"),
+
+            ticket_status=ticket["status"],
+            priority=ticket["priority"],
+
+            event_message=f"Пользователь {user_id} присоединился к заявке №{ticket_id}",
+
+            event_data={},
+        )
 
     # -------------------------------------------------
     # LEAVE TICKET
@@ -301,8 +339,21 @@ class TicketService:
 
         await self.audit.log_event(
             event_type="ticket_left",
-            user_id=str(user_id),
-            ticket_id=str(ticket_id),
+
+            ticket_id=ticket_id,
+            user_id=user_id,
+
+            asset_qr=ticket.get("asset_qr"),
+
+            ticket_status=ticket["status"],
+            priority=ticket["priority"],
+
+            user_name=None,
+            asset_name=None,
+
+            event_message=f"Пользователь {user_id} покинул заявку №{ticket_id}",
+
+            event_data={},
         )
 
     # -------------------------------------------------
@@ -336,9 +387,21 @@ class TicketService:
 
         await self.audit.log_event(
             event_type="ticket_marked_done",
-            user_id=str(user_id),
-            ticket_id=str(ticket_id),
-            payload={},
+
+            ticket_id=ticket_id,
+            user_id=user_id,
+
+            asset_qr=ticket.get("asset_qr"),
+
+            ticket_status=TicketStatus.DONE.value,
+            priority=ticket["priority"],
+
+            user_name=None,
+            asset_name=None,
+
+            event_message=f"Пользователь {user_id} перевёл заявку №{ticket_id} в DONE",
+
+            event_data={},
         )
 
         # ✅ закрываем сессии
@@ -372,14 +435,26 @@ class TicketService:
 
         await self.audit.log_event(
             event_type="ticket_closed",
-            user_id=str(user_id),
-            ticket_id=str(ticket_id),
-            payload={},
+
+            ticket_id=ticket_id,
+            user_id=user_id,
+
+            asset_qr=ticket.get("asset_qr"),
+
+            ticket_status=TicketStatus.CLOSED.value,
+            priority=ticket["priority"],
+
+            user_name=None,
+            asset_name=None,
+
+            event_message=f"Пользователь {user_id} закрыл заявку №{ticket_id}",
+
+            event_data={},
         )
 
         return TicketStatus.CLOSED
     
-   # -------------------------------------------------
+    # -------------------------------------------------
     # START SESSION (LOW LEVEL)
     # -------------------------------------------------
     async def start_session(self, ticket_id: int, user_id: str):
@@ -427,9 +502,21 @@ class TicketService:
 
         await self.audit.log_event(
             event_type="ticket_auto_paused",
-            user_id="system",               # ✅ системное событие
-            ticket_id=str(ticket_id),
-            payload={}
+
+            ticket_id=ticket_id,
+            user_id=None,
+
+            asset_qr=ticket.get("asset_qr"),
+
+            ticket_status=TicketStatus.PAUSED.value,
+            priority=ticket["priority"],
+
+            user_name=None,
+            asset_name=None,
+
+            event_message=f"Заявка №{ticket_id} автоматически переведена в PAUSED",
+
+            event_data={},
         )
     # -------------------------------------------------
     # LIST TICKETS (READ)
@@ -493,9 +580,25 @@ class TicketService:
 
         await self.audit.log_event(
             event_type="ticket_priority_changed",
-            user_id=str(user_id),
-            ticket_id=str(ticket_id),
-            payload={
+
+            ticket_id=ticket_id,
+            user_id=user_id,
+
+            asset_qr=ticket.get("asset_qr"),
+
+            ticket_status=ticket["status"],
+            priority=priority.value,
+
+            user_name=None,
+            asset_name=None,
+
+            event_message=(
+                f"Пользователь {user_id} изменил приоритет "
+                f"заявки №{ticket_id} "
+                f"с {old_priority} на {priority.value}"
+            ),
+
+            event_data={
                 "old_priority": old_priority,
                 "new_priority": priority.value,
             },
@@ -526,9 +629,24 @@ class TicketService:
 
         await self.audit.log_event(
             event_type="ticket_priority_locked",
-            user_id=str(user_id),
-            ticket_id=str(ticket_id),
-            payload={},
+
+            ticket_id=ticket_id,
+            user_id=user_id,
+
+            asset_qr=ticket.get("asset_qr"),
+
+            ticket_status=ticket["status"],
+            priority=ticket["priority"],
+
+            user_name=None,
+            asset_name=None,
+
+            event_message=(
+                f"Пользователь {user_id} "
+                f"зафиксировал приоритет заявки №{ticket_id}"
+            ),
+
+            event_data={},
         )
 
         return True

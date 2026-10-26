@@ -17,9 +17,18 @@ class Ticket_Workflow:
     # CREATE TICKET
     # -------------------------------------------------
 
-    async def create_ticket(self, creator_id):
+    async def create_ticket(
+        self,
+        creator_id,
+        description,
+        asset_qr,
+        priority=TicketPriority.NORMAL,
+    ):
         return await self.ticket_service.create_ticket(
-            creator_id=creator_id
+            creator_id=creator_id,
+            description=description,
+            asset_qr=asset_qr,
+            priority=priority,
         )
 
     # -------------------------------------------------

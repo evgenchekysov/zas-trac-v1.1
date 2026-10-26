@@ -3,7 +3,10 @@ from pydantic import BaseModel
 from supabase import create_client
 
 from core.config import settings
-from core.deps import get_current_user_id
+from core.deps import (
+get_current_user_id,
+get_optional_user_id,
+)
 
 from services import ticket_workflow
 
@@ -29,27 +32,28 @@ supabase = create_client(
 
 class PriorityRequest(BaseModel):
     priority: str
-
+class CreateTicketRequest(BaseModel):
+    description: str | None = None
+    asset_qr: str
+    priority: str = "NORMAL"
 
 # -------------------------------------------------
 # CREATE TICKET
 # -------------------------------------------------
 
 @router.post("/")
-async def create_ticket(data: dict):
-    try:
-        res = supabase.table("tickets").insert(
-            {
-                "description": data.get("description"),
-                "status": "NEW",
-                "asset_qr": data.get("asset_qr"),
-            }
-        ).execute()
+async def create_ticket(
+    data: CreateTicketRequest,
+    user_id: str | None = Depends(get_optional_user_id),
+):
+    ticket = await ticket_workflow.create_ticket(
+        creator_id=user_id,
+        description=data.description,
+        asset_qr=data.asset_qr,
+        priority=TicketPriority(data.priority),
+    )
 
-        return res.data
-
-    except Exception as e:
-        return {"error": str(e)}
+    return ticket
 
 
 # -------------------------------------------------
@@ -58,7 +62,7 @@ async def create_ticket(data: dict):
 
 @router.get("/")
 async def list_tickets(
-    user_id: str = Depends(get_current_user_id),
+    user_id: str | None = Depends(get_optional_user_id),
 ):
     res = (
         supabase.table("tickets")
